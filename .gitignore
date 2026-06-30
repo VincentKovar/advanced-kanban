@@ -174,3 +174,13 @@ cython_debug/
 
 .DS_Store
 
+# Runtime data — never commit secrets or per-machine state
+db.json
+backend/db.json
+backend/static/
+
+# Local env files (backend may use these for OPENROUTER_API_KEY etc. in later phases)
+.env
+.env.*
+!.env.example
+

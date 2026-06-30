@@ -26,11 +26,14 @@ For the MVP, this will run locally (in a docker container)
 - Use OpenRouter for the AI calls. An OPENROUTER_API_KEY is in .env in the project root
 - Use `openai/gpt-oss-120b` as the model
 - Use SQLLite local database for the database, creating a new db if it doesn't exist
+  - **Deviation (approved Part 5):** implemented as a single JSON file (`backend/db.json`, gitignored, auto-created with seed data) instead of SQLite. Schema documented in `docs/DATABASE.md`. User reviewed and signed off on this approach before implementation.
 - Start and Stop server scripts for Mac, PC, Linux in scripts/
 
 ## Starting Point
 
 A working MVP of the frontend has been built and is already in frontend. This is not yet designed for the Docker setup. It's a pure frontend-only demo.
+
+**Progress note:** Parts 1-7 of `docs/PLAN.md` are complete as of this writing — the frontend is no longer a pure demo; it's gated behind sign-in and fully wired to the FastAPI backend with persisted board state. See `docs/PLAN.md` for the authoritative checklist and `backend/AGENTS.md` / `frontend/AGENTS.md` for current architecture. Next up: Part 8 (AI Connectivity via OpenRouter).
 
 ## Color Scheme
 

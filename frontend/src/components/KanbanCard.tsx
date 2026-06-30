@@ -36,7 +36,7 @@ export const KanbanCard = ({ card, onDelete }: KanbanCardProps) => {
             {card.title}
           </h4>
           <p className="mt-2 text-sm leading-6 text-[var(--gray-text)]">
-            {card.details}
+            {card.detail}
           </p>
         </div>
         <button

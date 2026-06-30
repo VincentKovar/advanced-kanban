@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   DndContext,
   DragOverlay,
@@ -13,19 +13,27 @@ import {
 } from "@dnd-kit/core";
 import { KanbanColumn } from "@/components/KanbanColumn";
 import { KanbanCardPreview } from "@/components/KanbanCardPreview";
-import { createId, initialData, moveCard, type BoardData } from "@/lib/kanban";
+import { fromApiBoard, moveCard, type BoardData } from "@/lib/kanban";
+import * as api from "@/lib/api";
 
-export const KanbanBoard = () => {
-  const [board, setBoard] = useState<BoardData>(() => initialData);
+type Props = { userId: string };
+
+export const KanbanBoard = ({ userId }: Props) => {
+  const [board, setBoard] = useState<BoardData | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [activeCardId, setActiveCardId] = useState<string | null>(null);
 
+  useEffect(() => {
+    api.getBoard(userId)
+      .then((data) => setBoard(fromApiBoard(data)))
+      .catch(() => setError("Failed to load board. Please refresh."));
+  }, [userId]);
+
   const sensors = useSensors(
-    useSensor(PointerSensor, {
-      activationConstraint: { distance: 6 },
-    })
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } })
   );
 
-  const cardsById = useMemo(() => board.cards, [board.cards]);
+  const cardsById = useMemo(() => board?.cards ?? {}, [board]);
 
   const handleDragStart = (event: DragStartEvent) => {
     setActiveCardId(event.active.id as string);
@@ -34,60 +42,100 @@ export const KanbanBoard = () => {
   const handleDragEnd = (event: DragEndEvent) => {
     const { active, over } = event;
     setActiveCardId(null);
+    if (!over || active.id === over.id || !board) return;
 
-    if (!over || active.id === over.id) {
-      return;
-    }
+    const activeId = active.id as string;
+    const overId = over.id as string;
 
-    setBoard((prev) => ({
-      ...prev,
-      columns: moveCard(prev.columns, active.id as string, over.id as string),
-    }));
+    const nextColumns = moveCard(board.columns, activeId, overId);
+    setBoard((prev) => prev && { ...prev, columns: nextColumns });
+
+    // Determine API args from the resulting column state
+    const targetCol = nextColumns.find((c) => c.cardIds.includes(activeId));
+    if (!targetCol) return;
+    const idx = targetCol.cardIds.indexOf(activeId);
+    const beforeCardId = targetCol.cardIds[idx + 1] ?? null;
+
+    api.moveCardApi(userId, activeId, targetCol.id, beforeCardId).catch(() => {
+      // revert on failure
+      setBoard((prev) => prev && { ...prev, columns: board.columns });
+      setError("Failed to move card.");
+    });
   };
 
   const handleRenameColumn = (columnId: string, title: string) => {
-    setBoard((prev) => ({
-      ...prev,
-      columns: prev.columns.map((column) =>
-        column.id === columnId ? { ...column, title } : column
-      ),
-    }));
+    setBoard((prev) =>
+      prev && {
+        ...prev,
+        columns: prev.columns.map((c) =>
+          c.id === columnId ? { ...c, title } : c
+        ),
+      }
+    );
+    api.renameColumn(userId, columnId, title).catch(() =>
+      setError("Failed to rename column.")
+    );
   };
 
-  const handleAddCard = (columnId: string, title: string, details: string) => {
-    const id = createId("card");
-    setBoard((prev) => ({
-      ...prev,
-      cards: {
-        ...prev.cards,
-        [id]: { id, title, details: details || "No details yet." },
-      },
-      columns: prev.columns.map((column) =>
-        column.id === columnId
-          ? { ...column, cardIds: [...column.cardIds, id] }
-          : column
-      ),
-    }));
+  const handleAddCard = (columnId: string, title: string, detail: string) => {
+    api.addCard(userId, columnId, title, detail)
+      .then((card) => {
+        setBoard((prev) =>
+          prev && {
+            ...prev,
+            cards: { ...prev.cards, [card.id]: card },
+            columns: prev.columns.map((c) =>
+              c.id === columnId
+                ? { ...c, cardIds: [...c.cardIds, card.id] }
+                : c
+            ),
+          }
+        );
+      })
+      .catch(() => setError("Failed to add card."));
   };
 
   const handleDeleteCard = (columnId: string, cardId: string) => {
     setBoard((prev) => {
-      return {
-        ...prev,
-        cards: Object.fromEntries(
-          Object.entries(prev.cards).filter(([id]) => id !== cardId)
-        ),
-        columns: prev.columns.map((column) =>
-          column.id === columnId
-            ? {
-                ...column,
-                cardIds: column.cardIds.filter((id) => id !== cardId),
-              }
-            : column
-        ),
-      };
+      if (!prev) return prev;
+      const cards = Object.fromEntries(
+        Object.entries(prev.cards).filter(([id]) => id !== cardId)
+      );
+      const columns = prev.columns.map((c) =>
+        c.id === columnId
+          ? { ...c, cardIds: c.cardIds.filter((id) => id !== cardId) }
+          : c
+      );
+      return { ...prev, cards, columns };
     });
+    api.deleteCard(userId, cardId).catch(() =>
+      setError("Failed to delete card.")
+    );
   };
+
+  if (error) {
+    return (
+      <div className="flex min-h-[40vh] items-center justify-center">
+        <p
+          role="alert"
+          className="rounded-xl px-6 py-4 text-sm font-medium"
+          style={{ background: "#fef2f2", color: "#c0392b" }}
+        >
+          {error}
+        </p>
+      </div>
+    );
+  }
+
+  if (!board) {
+    return (
+      <div className="flex min-h-[40vh] items-center justify-center">
+        <p className="text-sm" style={{ color: "var(--gray-text)" }}>
+          Loading board…
+        </p>
+      </div>
+    );
+  }
 
   const activeCard = activeCardId ? cardsById[activeCardId] : null;
 
@@ -144,7 +192,7 @@ export const KanbanBoard = () => {
               <KanbanColumn
                 key={column.id}
                 column={column}
-                cards={column.cardIds.map((cardId) => board.cards[cardId])}
+                cards={column.cardIds.map((id) => board.cards[id]).filter(Boolean)}
                 onRename={handleRenameColumn}
                 onAddCard={handleAddCard}
                 onDeleteCard={handleDeleteCard}
